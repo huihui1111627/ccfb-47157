@@ -1,0 +1,10 @@
+# 编译产物
+/legalbpe
+/cmd/legalbpe/legalbpe
+*.test
+*.out
+
+# 自测/训练输出
+/selftest-out/
+/vocab.json
+/merges.json

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>法律文书子词切分器 · legalbpe</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #1a212b; --panel2: #222c38; --line: #2e3a48;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #4c9aff; --accent2: #36c28e;
+    --warn: #f0b454; --special: #c678dd; --byte: #e06c75;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", monospace;
+         background: var(--bg); color: var(--text); }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--line); display:flex;
+           align-items:baseline; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size: 18px; margin:0; }
+  header .meta { color: var(--muted); font-size: 12px; }
+  main { display:grid; grid-template-columns: 1fr 1fr; gap:16px; padding:16px 24px; }
+  .card { background: var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card.full { grid-column: 1 / -1; }
+  .card h2 { font-size:14px; margin:0 0 12px; color:var(--accent); display:flex;
+             justify-content:space-between; align-items:center; }
+  .card h2 .hint { color:var(--muted); font-weight:normal; font-size:12px; }
+  textarea { width:100%; min-height:150px; background:var(--bg); color:var(--text);
+             border:1px solid var(--line); border-radius:8px; padding:10px; resize:vertical;
+             font-family:inherit; font-size:13px; }
+  .controls { display:flex; gap:10px; align-items:center; margin:10px 0; flex-wrap:wrap; }
+  button { background:var(--accent); color:#0b1220; border:0; border-radius:7px;
+           padding:8px 16px; font-weight:600; cursor:pointer; font-family:inherit; }
+  button.secondary { background:var(--panel2); color:var(--text); border:1px solid var(--line); }
+  button:hover { filter:brightness(1.1); }
+  label.chk { color:var(--muted); display:flex; align-items:center; gap:5px; font-size:12px; }
+  .stat { display:flex; gap:20px; flex-wrap:wrap; margin:10px 0; font-size:13px; }
+  .stat b { color:var(--accent2); font-size:16px; }
+  .ok { color:var(--accent2); } .bad { color:var(--byte); }
+  .tokens { display:flex; flex-wrap:wrap; gap:6px; max-height:340px; overflow:auto; padding:4px; }
+  .tok { border:1px solid var(--line); border-radius:6px; padding:3px 7px; background:var(--panel2);
+         display:flex; flex-direction:column; align-items:center; min-width:34px; }
+  .tok .t { font-size:14px; white-space:pre; }
+  .tok .id { font-size:10px; color:var(--muted); }
+  .tok.special { border-color:var(--special); } .tok.special .id{color:var(--special);}
+  .tok.bytefallback { border-color:var(--byte); } .tok.bytefallback .id{color:var(--byte);}
+  .tok.merged { border-color:var(--accent2); }
+  .prewords { display:flex; flex-wrap:wrap; gap:6px; max-height:200px; overflow:auto; }
+  .pw { border:1px dashed var(--line); border-radius:6px; padding:3px 8px; background:var(--bg); }
+  .pw .cls { font-size:10px; color:var(--warn); margin-left:5px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th,td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; }
+  th { color:var(--muted); position:sticky; top:0; background:var(--panel); }
+  .tablewrap { max-height:360px; overflow:auto; }
+  .pager { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .pager input { width:80px; background:var(--bg); color:var(--text); border:1px solid var(--line);
+                 border-radius:6px; padding:5px; }
+  .report-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; }
+  .kpi { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .kpi .n { font-size:24px; font-weight:700; color:var(--accent); }
+  .kpi .l { color:var(--muted); font-size:12px; margin-top:4px; }
+  .bar { height:10px; border-radius:5px; background:var(--panel2); overflow:hidden; margin-top:6px; }
+  .bar i { display:block; height:100%; background:linear-gradient(90deg,var(--accent),var(--accent2)); }
+  .rules { font-size:12px; color:var(--muted); }
+  .rules code { color:var(--warn); }
+  .escaped-note { font-size:11px; color:var(--muted); margin-top:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚖️ legalbpe · 法律文书字节级 BPE 切分演示</h1>
+  <span class="meta" id="vocabmeta">加载中…</span>
+</header>
+<main>
+  <section class="card">
+    <h2>① 输入文书 <span class="hint">支持生僻字 / 表情 / 全角半角 / 控制字符 / 非法字节</span></h2>
+    <textarea id="input">根据《中华人民共和国民法典》第五百七十七条之规定，当事人一方不履行合同义务的，应当承担继续履行、赔偿损失等违约责任。
+（2026）京01民初1234号民事判决书
+合同编号：HT-2026-0088，甲方应于2026年12月31日前支付价款人民币1,250,000.00元。
+段落一<|para_sep|>段落二，<|clause_start|>第一条 定义。
+生僻字：䶮 𪚥 𰻞 𓀀　全角：ＡＢＣ１２３，。；表情：😀🏛️👨‍⚖️🇨🇳</textarea>
+    <div class="controls">
+      <button id="run">切分并编码</button>
+      <label class="chk"><input type="checkbox" id="allSpecials"> 允许识别全部特殊标记</label>
+      <span class="hint" style="color:var(--muted);font-size:12px">不勾选时，文中与特殊标记相同的字样按普通文字处理</span>
+    </div>
+    <div class="controls">
+      <label class="chk" style="flex:1">可选：base64 原始字节（填写后优先于上方文本，用于无损传输非法 UTF-8）
+        <input id="b64in" style="flex:1;min-width:240px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px" placeholder="例如 //7n77+9 表示 0xFF 0xFE 0xEF 0xBF 0xBD">
+      </label>
+    </div>
+    <div class="stat" id="stats"></div>
+    <div class="escaped-note">说明：控制字符与非法 UTF-8 字节以 <code>\xNN</code> 形式可见化显示，但底层编号与解码仍按原始字节处理。</div>
+  </section>
+
+  <section class="card">
+    <h2>② 切分片段与编号 <span class="hint">红框=字节回退，绿框=合并片段，紫框=特殊标记</span></h2>
+    <div class="tokens" id="tokens"></div>
+  </section>
+
+  <section class="card">
+    <h2>③ 预切分结果 <span class="hint">先按规则分块，再对每块独立做 BPE</span></h2>
+    <div class="prewords" id="prewords"></div>
+    <div class="rules" id="rules" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <h2>④ 编号序列（可复制用于解码）</h2>
+    <textarea id="idout" style="min-height:120px" readonly></textarea>
+  </section>
+
+  <section class="card full">
+    <h2>⑤ 训练时每一步合并了什么 <span class="hint" id="mergehint"></span></h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>步骤</th><th>左片段</th><th>右片段</th><th>合并结果</th><th>左ID</th><th>右ID</th><th>新ID</th><th>当时出现次数</th></tr></thead>
+        <tbody id="merges"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button class="secondary" id="prevPage">上一页</button>
+      <span>第 <input id="pageFrom" value="0"> 到 <input id="pageTo" value="100"> 步</span>
+      <button class="secondary" id="nextPage">下一页</button>
+      <span class="hint" style="color:var(--muted)" id="pageinfo"></span>
+    </div>
+  </section>
+
+  <section class="card full">
+    <h2>⑥ 法律切词器 vs 通用切词器：编号用量对比</h2>
+    <div class="report-grid" id="report"><span class="hint" style="color:var(--muted)">加载中…</span></div>
+  </section>
+</main>
+
+<script>
+const PAGE = 100;
+let mergeTotal = 0, mergeFrom = 0;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error((await r.json()).error || r.status);
+  return r.json();
+}
+
+async function loadVocab() {
+  const v = await api("/api/vocab");
+  document.getElementById("vocabmeta").textContent =
+    `普通标记 ${v.symbol_count} · 合并 ${v.merge_count} · 特殊标记 ${v.special_count}（ID 起点 ${v.special_id_base}）`;
+  const rules = v.pre_rules.map(r => `<code>${r.name}</code>（类 ${r.class}，最少重复 ${r.min_repeat}${r.max_repeat>0?("，最多 "+r.max_repeat):"，贪婪")}`).join("；");
+  document.getElementById("rules").innerHTML = "当前预切分规则：" + rules;
+  mergeTotal = v.merge_count;
+  loadMerges(0, PAGE);
+  loadReport();
+}
+
+async function loadMerges(from, to) {
+  const d = await api(`/api/merges?from=${from}&to=${to}`);
+  const tb = document.getElementById("merges");
+  tb.innerHTML = d.steps.map(m => `<tr>
+    <td>${m.step}</td><td>${m.left_display}</td><td>${m.right_display}</td>
+    <td><b>${m.merged_display}</b></td><td>${m.left_id}</td><td>${m.right_id}</td>
+    <td>${m.new_id}</td><td>${m.count}</td></tr>`).join("");
+  mergeFrom = from;
+  document.getElementById("pageFrom").value = from;
+  document.getElementById("pageTo").value = to;
+  document.getElementById("pageinfo").textContent = `共 ${d.total} 步，当前 ${d.from}–${d.to}`;
+  document.getElementById("mergehint").textContent = `共 ${d.total} 步合并，平局时按合并片段字节序列字典序取舍`;
+}
+
+async function loadReport() {
+  const r = await api("/api/report");
+  const pct = r.reduction_pct.toFixed(2);
+  const ratio = (r.generic_total_ids / r.legal_total_ids).toFixed(3);
+  document.getElementById("report").innerHTML = `
+    <div class="kpi"><div class="n">${r.doc_count}</div><div class="l">对比文书份数</div></div>
+    <div class="kpi"><div class="n">${r.legal_total_ids.toLocaleString()}</div><div class="l">法律切词器编号总数</div></div>
+    <div class="kpi"><div class="n">${r.generic_total_ids.toLocaleString()}</div><div class="l">通用切词器编号总数</div></div>
+    <div class="kpi"><div class="n" style="color:var(--accent2)">-${pct}%</div><div class="l">编号用量减少比例</div>
+      <div class="bar"><i style="width:${Math.min(pct,100)}%"></i></div></div>
+    <div class="kpi"><div class="n">${ratio}×</div><div class="l">通用/法律 编号倍数（约少用 ${ratio} 倍）</div></div>
+    <div class="kpi"><div class="n">${r.naive_total_ids.toLocaleString()}</div><div class="l">朴素码点切分（参照下限）</div></div>
+    <div class="kpi"><div class="n">${r.legal_ids_per_byte.toFixed(3)}</div><div class="l">法律切词器 编号/字节</div></div>
+    <div class="kpi"><div class="n">${r.generic_ids_per_byte.toFixed(3)}</div><div class="l">通用切词器 编号/字节</div></div>`;
+}
+
+async function runEncode() {
+  const text = document.getElementById("input").value;
+  const b64 = document.getElementById("b64in").value.trim();
+  const body = {
+    text,
+    text_b64: b64,
+    allow_all_specials: document.getElementById("allSpecials").checked,
+    allowed_specials: []
+  };
+  const d = await api("/api/encode", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+  // 统计
+  const byteFallback = d.pieces.filter(p => p.id < 256).length;
+  const special = d.pieces.filter(p => p.special).length;
+  document.getElementById("stats").innerHTML = `
+    <span>原文 <b>${d.byte_count}</b> 字节</span>
+    <span>编号 <b>${d.id_count}</b> 个</span>
+    <span>其中字节回退 <b style="color:var(--byte)">${byteFallback}</b></span>
+    <span>特殊标记 <b style="color:var(--special)">${special}</b></span>
+    <span>往返还原：<b class="${d.round_trip_ok?'ok':'bad'}">${d.round_trip_ok?'逐字节一致 ✔':'不一致 ✘'}</b></span>`;
+  document.getElementById("tokens").innerHTML = d.pieces.map(p => {
+    const cls = p.special ? "special" : (p.id < 256 ? "bytefallback" : "merged");
+    return `<div class="tok ${cls}"><span class="t">${p.display_text}</span><span class="id">${p.id}</span></div>`;
+  }).join("");
+  // 预切分（display_text 已由后端对非法/控制字节做无损转义）
+  document.getElementById("prewords").innerHTML = d.pre_words.map(w =>
+    `<div class="pw">${w.display_text}<span class="cls">${w.class}</span></div>`).join("");
+  // 编号
+  document.getElementById("idout").value = JSON.stringify(d.ids);
+}
+
+document.getElementById("run").onclick = () => runEncode().catch(e => alert(e.message));
+document.getElementById("prevPage").onclick = () => loadMerges(Math.max(0, mergeFrom-PAGE), mergeFrom);
+document.getElementById("nextPage").onclick = () => loadMerges(mergeFrom+PAGE, Math.min(mergeTotal, mergeFrom+2*PAGE));
+document.getElementById("pageFrom").addEventListener("change", e => {
+  const f = parseInt(e.target.value||"0",10); loadMerges(f, Math.min(mergeTotal, f+PAGE));
+});
+loadVocab().catch(e => document.getElementById("vocabmeta").textContent = "词表加载失败: "+e.message);
+runEncode();
+</script>
+</body>
+</html>
